@@ -20,10 +20,14 @@ Trigger (Webhook) → Apify (Actor) → ETL → Preprocessing → Inferencia (Ex
 
 rada-gas/ 
 
-├── .actor/ │ 
-│  ├── actor.json # Configuración del Actor 
-│  ├── input_schema.json # Contrato de entrada 
-│  └── output_schema.json # Contrato de salida 
+├── .actor/ 
+          │ 
+│         ├── actor.json # Configuración del Actor 
+│         ├── input_schema.json # Contrato de entrada 
+│         └── output_schema.json # Contrato de salida 
+├── .dock/
+│         └── MAKE.jpeg
+│         
 ├── modelo_gas_extratrees.pkl # Modelo entrenado (ExtraTrees) 
 ├── requirements.txt 
 ├── main.py # Código del Actor  
