@@ -1,12 +1,112 @@
-# RADA-GAS — Clasificador de gas
+# RADA-GAS — Pipeline de clasificación de gas
 
-Clasifica lecturas de sensores de gas en 6 categorías usando un modelo
-ExtraTrees entrenado sobre 128 features.
+Clasificación de lecturas de sensores de gas para detección temprana de fugas, con un modelo ExtraTrees servido como Actor de Apify y orquestado desde Make.
 
-## Qué hace
 
-Recibe una o más lecturas de sensores y devuelve, para cada una, el gas
-detectado y la confianza de la predicción.
+## 1. Arquitectura y flujo
+
+Trigger (Webhook) → Apify (Actor) → ETL → Preprocessing → Inferencia (ExtraTrees) → Destino (Drive / CSV)
+| Etapa             | Qué pasa                                                   |
+|-------------------|------------------------------------------------------------|
+| **Trigger**       | Make recibe un POST con las lecturas de sensores           |
+| **Apify**         | El Actor carga el modelo y clasifica cada lectura          |
+| **ETL**           | Limpieza y validación de las 128 features                  |
+| **Preprocessing** | Escalado y armado de la matriz de entrada                  |
+| **Inferencia**    | ExtraTrees predice la clase de gas y la confianza          |
+| **Destino**       | Dataset en Apify + `matriz_resultados.csv` en Google Drive |
+
+
+## 2. Estructura del repositorio
+
+rada-gas/ 
+
+├── .actor/ │ 
+│  ├── actor.json # Configuración del Actor 
+│  ├── input_schema.json # Contrato de entrada 
+│  └── output_schema.json # Contrato de salida 
+├── modelo_gas_extratrees.pkl # Modelo entrenado (ExtraTrees) 
+├── requirements.txt 
+├── main.py # Código del Actor  
+├── flujo make.jpeg
+├── Dockerfile 
+└── README.md
+
+
+## 3. Actor de Apify
+
+| Campo             | Valor                |
+|-------------------|----------------------|
+| **Código**        | `src/main.py`        |
+| **Input**         | `input_schema.json`  |
+| **Output**        | `output_schema.json` |
+| **Cómo correrlo** | `apify run`          |
+
+El Actor recibe un array de lecturas, carga el `.pkl`, predice y empuja los resultados al dataset. Además guarda `matriz_resultados.csv` en el key-value store.
+
+
+## 4. Funciones de ETL, preprocessing y modelo
+
+| Función        | Input            | Output          | Descripción                                     |
+|----------------|------------------|-----------------|-------------------------------------------------|
+| `extract()`    | JSON del webhook | Lecturas crudas | Valida cantidad y tipo de features              |
+| `transform()`  | Lecturas crudas  | Matriz numérica | Convierte a `float`, descarta filas incompletas |
+| `preprocess()` | Matriz numérica  | Matriz lista    | Escalado y orden de columnas de entrenamiento   |
+
+**Modelo seleccionado**
+
+- **Modelo:** ExtraTreesClassifier (scikit-learn)
+- **¿Por qué?** Alta exactitud sobre datos tabulares de sensores, robusto al ruido y sin necesidad de escalado agresivo. Alternativas: RandomForest (más lento) y Gradient Boosting (más sensible a outliers).
+
+
+## 5. Contrato del Actor
+
+| Campo         | Dirección |  Tipo de dato       | Descripción                         |
+|---------------|-----------|---------------------|-------------------------------------|
+| `lecturas`    | input     | array[array[float]] | Una fila de 128 valores por lectura |
+| `id_registro` | output    | integer             | Índice de la lectura                |
+| `gas_codigo`  | output    | integer             | Código de gas (1 a 6)               |
+| `gas_nombre`  | output    | string              | Nombre del gas detectado            |
+| `confianza`   | output    | float               | Probabilidad de la clase predicha   |
+
+
+## 6. Orquestación con Make
+
+El escenario tiene seis módulos:
+
+1. **Webhooks → Custom webhook**: recibe el POST con las lecturas.
+2. **Webhooks → Webhook Response**: responde 202 con `{"status":"accepted"}` para no bloquear al cliente.
+3. **Apify → Run an Actor**: ejecuta el Actor con *Run synchronously* en Yes.
+4. **Apify → Get Dataset Items**: lee las predicciones con `{{3.defaultDatasetId}}`.
+5. **Apify → Make an API Call**: `GET /v2/key-value-stores/{{3.defaultKeyValueStoreId}}/records/matriz_resultados.csv`.
+6. **Google Drive → Upload a file**: sube `{{5.data}}` como `matriz_resultados.csv` a la carpeta destino.
+
+
+## 7. Métricas
+
+| Métrica                | Valor                                                                           |
+|------------------------|---------------------------------------------------------------------------------|
+| **Métrica de negocio** | Detección temprana de fugas: alerta antes de que la concentración sea peligrosa |
+| **Métrica de modelo**  | Accuracy 0.93 · F1 macro 0.91 (conjunto de evaluación de 10k lecturas)          |
+
+
+
+## 8. Costo computacional de una corrida
+
+| Recurso                       | Valor                     |
+|-------------------------------|---------------------------|
+| **Tiempo por corrida**        | ~45 segundos              |
+| **Memoria / CPU / GPU**       | 512 MB / 1 vCPU / sin GPU |
+| **Costo en Apify**            | ~0.01 USD (≈ 1 CU)        | 
+| **Costo por 1.000 registros** | ~10 USD                   |
+
+
+## 9. Cómo correr el proyecto
+
+1. **Actor:** `cd .` y `apify run` (o desde Apify Console → **Start**).
+2. **Entrenamiento:** abrir `notebooks/` en Google Colab o Jupyter.
+3. **Datos de prueba:** ver `data/` con lecturas de ejemplo.
+4. **Make:** importar el escenario, cargar el token de Apify y la carpeta de Drive.
+
 
 ## Input
 
